@@ -1,6 +1,8 @@
-﻿using Modules.Google.SearchConsole.Classes;
+using Modules.Google.SearchConsole.Classes;
 using NetModules.Events;
+using NetTools.Serialization.Objects;
 using NetTools.Serialization.TestApplication.Classes;
+using NetTools.Serialization.TestApplication.Enums;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -17,213 +19,565 @@ namespace NetTools.Serialization.TestApplication
 
         static void Main(string[] args)
         {
-            Json.AddNonSerializedMember(typeof(DummyClassWithNonSerialized), "NonSerialized");
+            var runner = new TestRunner();
+            runner.WriteHeader("NetTools.Serialization.Json TestApplication");
 
-            var enumDicObj = Json.FromJson<DummyClassWithEnumDictionary>("{\"dic\": {\"key6\": \"value1\",\"Key2\": \"value2\",\"KEY4\": \"value3\"}}", true);
-            var enumDicJson = enumDicObj.ToJson();
-            
-            var rootObject = Json.FromJson<RootObject>(BrokenJson.Text, true);
-            var test1isJson = test1.IsValidJson(out var reason1);
-            var test2isJson = test2.IsValidJson(out var reason2);
-            var test3isJson = test3.IsValidJson(out var reason3);
+            string minifiedTest2 = null;
+            string beautifiedTest2 = null;
+            string minifiedTest3 = null;
+            string minifiedTest4 = null;
 
-            try
-            {
-                throw new FileNotFoundException("This is a message");
-            }
-            catch (Exception ex)
-            {
-                var logging = new LoggingEvent()
+            TestClass populatedTestClass = null;
+            object populatedTestClassJson = null;
+            Dictionary<string, object> populatedTestClassDic = null;
+            TestClass tc3 = null;
+
+            TestList testList = null;
+            TestDictionary testDictionary = null;
+            Dictionary<string, object> testDictionaryAsObj = null;
+
+            // 1. AddNonSerializedMember & custom [JsonSerializer] on enum dictionary
+            runner.Run(
+                "AddNonSerializedMember and Custom [JsonSerializer] Enum Dictionary",
+                "Registers 'NonSerialized' on DummyClassWithNonSerialized, deserializes mixed-case enum keys into DummyClassWithEnumDictionary, and serializes back omitting the excluded member.",
+                log =>
                 {
-                    Input = new LoggingEventInput()
+                    Json.AddNonSerializedMember(typeof(DummyClassWithNonSerialized), "NonSerialized");
+
+                    var enumDicObj = Json.FromJson<DummyClassWithEnumDictionary>(
+                        "{\"dic\": {\"key6\": \"value1\",\"Key2\": \"value2\",\"KEY4\": \"value3\"}}",
+                        includePrivates: true);
+
+                    runner.AssertNotNull(enumDicObj, "Deserialized DummyClassWithEnumDictionary");
+                    runner.AssertNotNull(enumDicObj.Dic, "Deserialized Dic property");
+                    runner.AssertEqual(3, enumDicObj.Dic.Count, "Dic.Count");
+                    runner.AssertEqual("value1", enumDicObj.Dic[DictionaryKeynum.Key6]?.ToString(), "Dic[Key6]");
+                    runner.AssertEqual("value2", enumDicObj.Dic[DictionaryKeynum.Key2]?.ToString(), "Dic[Key2]");
+                    runner.AssertEqual("value3", enumDicObj.Dic[DictionaryKeynum.Key4]?.ToString(), "Dic[Key4]");
+
+                    var enumDicJson = enumDicObj.ToJson();
+                    log($"Serialized JSON: {enumDicJson}");
+                    runner.Assert(!string.IsNullOrEmpty(enumDicJson), "Serialized JSON should not be empty.");
+                    runner.Assert(
+                        enumDicJson.IndexOf("nonSerialized", StringComparison.OrdinalIgnoreCase) < 0,
+                        "Serialized JSON should exclude 'NonSerialized' registered via Json.AddNonSerializedMember.");
+                });
+
+            // 2. Broken / truncated JSON with [JsonPath]
+            runner.Run(
+                "Broken/Truncated JSON Deserialization with [JsonPath]",
+                "Deserializes truncated BrokenJson.Text into RootObject and maps nested keys[0..3] via [JsonPath] attributes on Row.",
+                log =>
+                {
+                    var rootObject = Json.FromJson<RootObject>(BrokenJson.Text, includePrivates: true);
+
+                    runner.AssertNotNull(rootObject, "RootObject");
+                    runner.AssertNotNull(rootObject.Rows, "RootObject.Rows");
+                    runner.Assert(rootObject.Rows.Count >= 1, $"Expected at least 1 parsed row, got {rootObject.Rows.Count}.");
+
+                    var row0 = rootObject.Rows[0];
+                    log($"Parsed {rootObject.Rows.Count} row(s). Row[0]: Keyword='{row0.Keyword}', Country='{row0.Country}', Device='{row0.Device}', Clicks={row0.Clicks}, Impressions={row0.Impressions}");
+
+                    runner.AssertEqual("travel lodge london", row0.Keyword, "Row[0].Keyword");
+                    runner.AssertEqual("https://www.travelodge.co.uk/uk/london/index.html", row0.Url, "Row[0].Url");
+                    runner.AssertEqual("aus", row0.Country, "Row[0].Country");
+                    runner.AssertEqual("DESKTOP", row0.Device, "Row[0].Device");
+                    runner.AssertEqual(62d, row0.Clicks, "Row[0].Clicks");
+                    runner.AssertEqual(184d, row0.Impressions, "Row[0].Impressions");
+                });
+
+            // 3. IsValidJson validation
+            runner.Run(
+                "IsValidJson Validation (Valid, Truncated, and Commented JSON)",
+                "Validates test1 (valid JSON array), test2 (truncated JSON), test3 (commented + truncated JSON), and test4 (commented JSON with trailing comma).",
+                log =>
+                {
+                    var test1IsJson = test1.IsValidJson(out var reason1);
+                    var test2IsJson = test2.IsValidJson(out var reason2);
+                    var test3IsJson = test3.IsValidJson(out var reason3);
+                    var test4IsJson = test4.IsValidJson(out var reason4);
+
+                    log($"test1 valid={test1IsJson} (reason='{reason1}')");
+                    log($"test2 valid={test2IsJson} (reason='{reason2}')");
+                    log($"test3 valid={test3IsJson} (reason='{reason3}')");
+                    log($"test4 valid={test4IsJson} (reason='{reason4}')");
+
+                    runner.Assert(test1IsJson, $"Expected test1 to be valid JSON, but got error: {reason1}");
+                    runner.Assert(!test2IsJson, "Expected truncated test2 to be reported as invalid JSON.");
+                    runner.Assert(!test3IsJson, "Expected truncated test3 to be reported as invalid JSON.");
+                    runner.Assert(test4IsJson, $"Expected commented test4 with trailing comma to be valid JSON, but got error: {reason4}");
+                });
+
+            // 4. Serializing Exception inside LoggingEvent
+            runner.Run(
+                "Exception Serialization inside LoggingEvent",
+                "Catches a FileNotFoundException, embeds it in LoggingEventInput.Arguments, and serializes it with ToJson().",
+                log =>
+                {
+                    string loggingJson = null;
+
+                    try
                     {
-                        Severity = LoggingEvent.Severity.Error,
-                        Arguments = new List<object>()
-                        {
-                            ex,
-                            1,
-                            2,
-                            "This is a string"
-                        }
+                        throw new FileNotFoundException("This is a message");
                     }
-                };
-
-                var loggingJson = logging.Input.ToJson();
-            }
-
-            // Testing Int64...
-            var testInt64 = new Dictionary<string, long>()
-            {
-                { "firstValue", 9876543212345 },
-                { "secondValue", 1234567898765 },
-            };
-
-            var int64Str = Json.ToJson(testInt64);
-
-            var deserializedInt64 = Json.FromJson<Dictionary<string, object>>(int64Str);
-
-            test3 = Json.MinifyJson(test3);
-            test4 = Json.MinifyJson(test4);
-
-            test2 = Json.MinifyJson(test2);
-            test2 = Json.BeautifyJson(test2);
-
-            var testJson = (null as List<object>).FromJson<List<object>>(test1);
-
-            Json.DuplicateDictionaryKeysMode = Json.DuplicateDictionaryKeys.KeepAll;
-            var testJson2 = test2.ToDictionary();
-            var testJson3 = test3.ToDictionary();
-            var testJson4 = test4.ToDictionary();
-
-            var dummyEvent = Json.FromJson<DummyEvent>(test2);
-            dummyEvent = dummyEvent.FromJson(test2);
-
-            // Turn off auto camelCasing and run some dynamic object checks.
-            Json.AutoCamelCase = false;
-            Json.AutoCamelCase = true;
-
-            var tc = TestClass.GetPopulatedTestClass();
-
-            object json = tc.ToJson(true, true);
-
-            var testDic = json.ToDictionary();
-
-            var tryGet1 = testDic.TryGetValueRecursive(out KeyValuePair<string, string> testKV, "inheritedClass", 0);
-            var tryGet2 = testDic.TryGetValueRecursive(out System.Collections.DictionaryEntry testDE, "inheritedClass", 0);
-
-            var get1 = testDic.GetValueRecursive<KeyValuePair<string, string>>(true, "InheritedClass", 0);
-            var get2 = testDic.GetValueRecursive<DictionaryEntry>("inheritedClass", 0);
-
-            TestClass tc2 = Json.FromJson<TestClass>(json.ToString(), true);
-
-            var tc3 = Json.FromDictionary<TestClass>(testDic);
-
-            dynamic d = tc3.ToDynamic();
-
-            d.Dynamic = new Dictionary<string, object>();
-            d.Dynamic.SomeKey = "SomeValue";
-
-
-            string dStr = d.ToString();
-
-            var d2 = dStr.ToDynamic();
-
-            var lType = d["l"].GetType();
-
-            var tl = new TestList()
-            {
-                "testString1",
-                "testString2"
-            };
-
-            var tlJson = Json.ToJson(tl);
-
-            var tList = Json.FromJson<List<object>>(tlJson);
-            tl = Json.FromJson<TestList>(tlJson);
-
-
-            var td = new TestDictionary()
-            {
-                { "testKey1", "testString1" },
-                { "testKey2", "testString2" }
-            };
-
-            var tdJson = Json.ToJson(td);
-
-            var tDictionary = Json.FromJson<Dictionary<string, object>>(tdJson);
-            td = Json.FromJson<TestDictionary>(tdJson);
-
-            var nullNoValuesTest = new TestClassNull().ToJson(false);
-            var nullValuesTest = new TestClassNull().ToJson(true);
-
-            Console.WriteLine(d2["a_dynamic_value"]);
-            Console.WriteLine(lType);
-            Console.WriteLine(json);
-            Console.WriteLine(dStr);
-            Console.WriteLine(testDic.Count);
-
-
-            Console.WriteLine("Testing a class with no default constructor, this should only write that the non-default constructor is invoked once.");
-            var noCtor = new TestNoDefaultConstructor("hello", true, int.MaxValue);
-            var noCtorJson = noCtor.ToJson(true);
-            var noCtorFromJson = Json.FromJson<TestNoDefaultConstructor>(noCtorJson, true);
-
-            Console.WriteLine(noCtorFromJson.S);
-
-
-            var noCtorDic = noCtor.ToJson().ToDictionary(true);
-            noCtorDic.Add("str", "hello hello hello hello");
-
-            var noCtorFromDic = Json.FromDictionary<TestNoDefaultConstructor>(noCtorDic, true);
-
-            Console.WriteLine(noCtorFromDic.S);
-
-            var rect = new TestContainingRectangle();
-            var rectDicPrivates = Json.ToDictionary(rect, false);
-            var rectDicPublics = Json.ToDictionary(rect, true);
-
-            var sorted = new SortedDictionary<DateTime, int>()
-            {
-                { new DateTime(), 12345 },
-                { DateTime.Now, 23456 },
-                { DateTime.UtcNow, -34567 },
-                { DateTime.MaxValue, int.MaxValue },
-            };
-
-            var sortedJson = sorted.ToJson().BeautifyJson();
-
-
-            var nestedValueTest = new Dictionary<string, object>()
-            {
-                {
-                    "element1", new List<object>()
+                    catch (Exception ex)
                     {
-                        new Dictionary<string, object>()
+                        var logging = new LoggingEvent()
                         {
-                            { "element2", "element2Value" }
-                        }
-                    }
-                },
-                {
-                    "element3", new List<object>()
-                    {
-                        new List<object>()
-                        {
-                            new List<object>()
+                            Input = new LoggingEventInput()
                             {
-                                new Dictionary<string, object>()
+                                Severity = LoggingEvent.Severity.Error,
+                                Arguments = new List<object>()
                                 {
-                                    { "element4", "element4Value" }
+                                    ex,
+                                    1,
+                                    2,
+                                    "This is a string"
                                 }
-                            },
-                            new List<object>()
+                            }
+                        };
+
+                        loggingJson = logging.Input.ToJson();
+                    }
+
+                    log($"Serialized LoggingEventInput length: {loggingJson?.Length ?? 0}");
+                    runner.Assert(!string.IsNullOrEmpty(loggingJson), "Serialized LoggingEventInput should not be empty.");
+                    runner.Assert(loggingJson.Contains("FileNotFoundException"), "Serialized JSON should include exception type name.");
+                    runner.Assert(loggingJson.Contains("This is a message"), "Serialized JSON should include exception message.");
+                    runner.Assert(loggingJson.Contains("This is a string"), "Serialized JSON should include string argument.");
+                });
+
+            // 5. Int64 serialization and deserialization
+            runner.Run(
+                "Int64 (long) Dictionary Round-Trip",
+                "Serializes a Dictionary<string, long> containing 64-bit integer values and deserializes into Dictionary<string, object>.",
+                log =>
+                {
+                    var testInt64 = new Dictionary<string, long>()
+                    {
+                        { "firstValue", 9876543212345L },
+                        { "secondValue", 1234567898765L },
+                    };
+
+                    var int64Str = Json.ToJson(testInt64);
+                    var deserializedInt64 = Json.FromJson<Dictionary<string, object>>(int64Str);
+
+                    log($"JSON: {int64Str}");
+                    runner.AssertNotNull(deserializedInt64, "deserializedInt64");
+                    runner.AssertEqual(9876543212345L, Convert.ToInt64(deserializedInt64["firstValue"]), "firstValue");
+                    runner.AssertEqual(1234567898765L, Convert.ToInt64(deserializedInt64["secondValue"]), "secondValue");
+                    runner.Assert(deserializedInt64["firstValue"] is long, $"Expected firstValue to be Int64, got {deserializedInt64["firstValue"]?.GetType().Name}.");
+                    runner.Assert(deserializedInt64["secondValue"] is long, $"Expected secondValue to be Int64, got {deserializedInt64["secondValue"]?.GetType().Name}.");
+                });
+
+            // 6. MinifyJson and BeautifyJson
+            runner.Run(
+                "MinifyJson (Comment Stripping) and BeautifyJson",
+                "Strips //, /* */, and # comments and whitespace from test3 and test4, and minifies then beautifies test2.",
+                log =>
+                {
+                    minifiedTest3 = Json.MinifyJson(test3);
+                    minifiedTest4 = Json.MinifyJson(test4);
+                    minifiedTest2 = Json.MinifyJson(test2);
+                    beautifiedTest2 = Json.BeautifyJson(minifiedTest2);
+
+                    log($"Minified test3: {minifiedTest3}");
+                    log($"Minified test4: {minifiedTest4}");
+                    log($"Beautified test2 lines: {beautifiedTest2.Split('\n').Length}");
+
+                    runner.Assert(!minifiedTest3.Contains("This is a comment"), "Minified test3 should strip // comments.");
+                    runner.Assert(!minifiedTest3.Contains("multiline"), "Minified test3 should strip /* */ comments.");
+                    runner.Assert(!minifiedTest3.Contains("hash comment"), "Minified test3 should strip # comments.");
+                    runner.Assert(minifiedTest3.Contains("\"escapedQuote\":\"a test string with an escaped \\\"\""), "Minified test3 should preserve escaped quotes inside strings.");
+                    runner.Assert(!minifiedTest4.Contains("This is a comment"), "Minified test4 should strip comments.");
+                    runner.Assert(beautifiedTest2.Contains("\n  "), "Beautified test2 should contain newlines and 2-space indentation.");
+                });
+
+            // 7. Large JSON array deserialization via null-typed FromJson extension
+            runner.Run(
+                "Large JSON Array Deserialization via Null-Instance FromJson<List<object>>",
+                "Deserializes the large WordPress JSON array (test1) using (null as List<object>).FromJson<List<object>>(test1).",
+                log =>
+                {
+                    var testJson = (null as List<object>).FromJson<List<object>>(test1);
+
+                    runner.AssertNotNull(testJson, "Deserialized test1 list");
+                    runner.Assert(testJson.Count > 0, $"Expected non-empty list, got Count={testJson.Count}.");
+
+                    var firstPost = testJson[0] as Dictionary<string, object>;
+                    runner.AssertNotNull(firstPost, "First post dictionary");
+                    log($"Parsed {testJson.Count} post(s). First post id={firstPost["id"]}, slug='{firstPost["slug"]}'");
+                    runner.AssertEqual(37247, Convert.ToInt32(firstPost["id"]), "First post id");
+                });
+
+            // 8. DuplicateDictionaryKeys.KeepAll & ToDictionary on broken/commented JSON
+            runner.Run(
+                "DuplicateDictionaryKeys.KeepAll and ToDictionary on Truncated/Minified JSON",
+                "Sets DuplicateDictionaryKeysMode to KeepAll and parses test2 (duplicate 'name' keys), test3 (truncated), and test4 into dictionaries.",
+                log =>
+                {
+                    Json.DuplicateDictionaryKeysMode = Json.DuplicateDictionaryKeys.KeepAll;
+                    var testJson2 = (beautifiedTest2 ?? test2).ToDictionary();
+                    var testJson3 = (minifiedTest3 ?? Json.MinifyJson(test3)).ToDictionary();
+                    var testJson4 = (minifiedTest4 ?? Json.MinifyJson(test4)).ToDictionary();
+
+                    runner.AssertNotNull(testJson2, "testJson2");
+                    runner.AssertNotNull(testJson3, "testJson3");
+                    runner.AssertNotNull(testJson4, "testJson4");
+
+                    log($"testJson2 keys: {string.Join(", ", testJson2.Keys)}");
+                    log($"testJson3 keys: {string.Join(", ", testJson3.Keys)}");
+                    log($"testJson4 keys: {string.Join(", ", testJson4.Keys)}");
+
+                    runner.Assert(testJson2.ContainsKey("name"), "testJson2 should contain 'name'.");
+                    runner.Assert(testJson2.ContainsKey("name2"), "testJson2 should preserve duplicate key as 'name2' under KeepAll.");
+                    runner.AssertEqual("Test.Name", testJson2["name"]?.ToString(), "testJson2['name']");
+                    runner.AssertEqual("Test.Name2", testJson2["name2"]?.ToString(), "testJson2['name2']");
+                    runner.AssertEqual("test.name", testJson3["name"]?.ToString(), "testJson3['name']");
+                    runner.AssertEqual("test.name", testJson4["name"]?.ToString(), "testJson4['name']");
+                });
+
+            // 9. DummyEvent deserialization ([JsonName], [JsonPath], byte[], EventName wrapper)
+            runner.Run(
+                "DummyEvent Deserialization ([JsonName], [JsonPath], byte[], EventName)",
+                "Deserializes test2 into DummyEvent using both static Json.FromJson<DummyEvent> and instance dummyEvent.FromJson(test2).",
+                log =>
+                {
+                    string sourceJson = beautifiedTest2 ?? test2;
+                    var dummyEvent = Json.FromJson<DummyEvent>(sourceJson);
+                    runner.AssertNotNull(dummyEvent, "Static Json.FromJson<DummyEvent>");
+
+                    dummyEvent = dummyEvent.FromJson(sourceJson);
+                    runner.AssertNotNull(dummyEvent, "Instance dummyEvent.FromJson");
+
+                    log($"Name='{dummyEvent.Name}', TestDate={dummyEvent.TestDate:yyyy-MM-dd}, TestDate2={dummyEvent.TestDate2:yyyy-MM-dd}, Bytes.Length={dummyEvent.Bytes?.Length ?? 0}");
+
+                    runner.AssertNotNull(dummyEvent.Name, "DummyEvent.Name");
+                    runner.AssertEqual("Test.Name2", dummyEvent.Name.ToString(), "DummyEvent.Name");
+                    runner.AssertNotNull(dummyEvent.Bytes, "DummyEvent.Bytes");
+                    runner.AssertEqual(10, dummyEvent.Bytes.Length, "DummyEvent.Bytes.Length");
+                    runner.AssertEqual((byte)1, dummyEvent.Bytes[0], "DummyEvent.Bytes[0]");
+                    runner.AssertEqual((byte)10, dummyEvent.Bytes[9], "DummyEvent.Bytes[9]");
+                    runner.AssertEqual(new DateTime(2019, 3, 16), dummyEvent.TestDate.Date, "DummyEvent.TestDate");
+                    runner.AssertEqual(new DateTime(2018, 3, 16), dummyEvent.TestDate2.Date, "DummyEvent.TestDate2 ([JsonPath])");
+                    runner.AssertNotNull(dummyEvent.Input, "DummyEvent.Input");
+                    runner.AssertEqual("testValue", dummyEvent.Input["testField"]?.ToString(), "DummyEvent.Input['testField']");
+                });
+
+            // 10. AutoCamelCase toggle
+            runner.Run(
+                "AutoCamelCase Configuration Toggle",
+                "Verifies Json.AutoCamelCase toggles enum serialization casing between PascalCase (false) and camelCase (true).",
+                log =>
+                {
+                    Json.AutoCamelCase = false;
+                    string pascalEnumJson = TestClass.TestEnum.One.ToJson();
+                    Json.AutoCamelCase = true;
+                    string camelEnumJson = TestClass.TestEnum.One.ToJson();
+
+                    log($"AutoCamelCase=false -> {pascalEnumJson}; AutoCamelCase=true -> {camelEnumJson}");
+                    runner.AssertEqual("\"One\"", pascalEnumJson, "Enum with AutoCamelCase=false");
+                    runner.AssertEqual("\"one\"", camelEnumJson, "Enum with AutoCamelCase=true");
+                });
+
+            // 11. Populated TestClass serialization, ToDictionary, and recursive lookups
+            runner.Run(
+                "Populated TestClass ToJson, ToDictionary, and Recursive Lookups",
+                "Serializes TestClass with privates/nulls, converts JSON to Dictionary, and queries nested InheritedClass with TryGetValueRecursive and GetValueRecursive.",
+                log =>
+                {
+                    populatedTestClass = TestClass.GetPopulatedTestClass();
+                    populatedTestClassJson = populatedTestClass.ToJson(serializeEmptyFields: true, includePrivates: true);
+
+                    string jsonText = populatedTestClassJson?.ToString();
+                    log($"Serialized TestClass JSON: {jsonText}");
+
+                    runner.Assert(!string.IsNullOrEmpty(jsonText), "TestClass JSON should not be empty.");
+                    runner.Assert(!jsonText.Contains("ignoredInt"), "JsonIgnore property 'IgnoredInt' should not be serialized.");
+
+                    populatedTestClassDic = populatedTestClassJson.ToDictionary();
+                    runner.AssertNotNull(populatedTestClassDic, "populatedTestClassDic");
+
+                    var tryGet1 = populatedTestClassDic.TryGetValueRecursive(out KeyValuePair<string, string> testKV, "inheritedClass", 0);
+                    var tryGet2 = populatedTestClassDic.TryGetValueRecursive(out DictionaryEntry testDE, "inheritedClass", 0);
+                    var get1 = populatedTestClassDic.GetValueRecursive<KeyValuePair<string, string>>(true, "InheritedClass", 0);
+                    var get2 = populatedTestClassDic.GetValueRecursive<DictionaryEntry>("inheritedClass", 0);
+
+                    log($"Dictionary Count={populatedTestClassDic.Count}, testKV=[{testKV.Key}={testKV.Value}], testDE=[{testDE.Key}={testDE.Value}]");
+
+                    runner.Assert(tryGet1, "TryGetValueRecursive<KeyValuePair<string, string>> should succeed.");
+                    runner.Assert(tryGet2, "TryGetValueRecursive<DictionaryEntry> should succeed.");
+                    runner.AssertEqual(testKV.Key, get1.Key, "Case-insensitive GetValueRecursive Key");
+                    runner.AssertEqual(testKV.Value, get1.Value, "Case-insensitive GetValueRecursive Value");
+                    runner.AssertEqual(testDE.Key, get2.Key, "GetValueRecursive<DictionaryEntry> Key");
+                    runner.AssertEqual(testDE.Value, get2.Value, "GetValueRecursive<DictionaryEntry> Value");
+                });
+
+            // 12. TestClass deserialization via FromJson and FromDictionary
+            runner.Run(
+                "TestClass Deserialization via FromJson and FromDictionary",
+                "Deserializes populated TestClass JSON via Json.FromJson<TestClass> and dictionary via Json.FromDictionary<TestClass>.",
+                log =>
+                {
+                    runner.AssertNotNull(populatedTestClassJson, "Prerequisite populatedTestClassJson");
+                    runner.AssertNotNull(populatedTestClassDic, "Prerequisite populatedTestClassDic");
+
+                    TestClass tc2 = Json.FromJson<TestClass>(populatedTestClassJson.ToString(), includePrivates: true);
+                    tc3 = Json.FromDictionary<TestClass>(populatedTestClassDic);
+
+                    runner.AssertNotNull(tc2, "tc2 (FromJson)");
+                    runner.AssertNotNull(tc3, "tc3 (FromDictionary)");
+
+                    log($"tc2: E={tc2.E}, S='{tc2.S}', I={tc2.I}, L.Count={tc2.L?.Count ?? 0}, InheritedClass={tc2.InheritedClass?.GetType().Name}");
+                    log($"tc3: E={tc3.E}, S='{tc3.S}', I={tc3.I}, L.Count={tc3.L?.Count ?? 0}");
+
+                    runner.AssertEqual(populatedTestClass.E, tc2.E, "tc2.E");
+                    runner.AssertEqual(populatedTestClass.S, tc2.S, "tc2.S");
+                    runner.AssertEqual(populatedTestClass.I, tc2.I, "tc2.I");
+                    runner.AssertEqual(populatedTestClass.G, tc2.G, "tc2.G");
+                    runner.AssertNotNull(tc2.L, "tc2.L");
+                    runner.AssertEqual(4, tc2.L.Count, "tc2.L.Count");
+
+                    runner.AssertEqual(populatedTestClass.E, tc3.E, "tc3.E");
+                    runner.AssertEqual(populatedTestClass.S, tc3.S, "tc3.S");
+                    runner.AssertEqual(populatedTestClass.I, tc3.I, "tc3.I");
+                    runner.AssertEqual(populatedTestClass.G, tc3.G, "tc3.G");
+                    runner.AssertNotNull(tc3.L, "tc3.L");
+                    runner.AssertEqual(4, tc3.L.Count, "tc3.L.Count");
+                });
+
+            // 13. DynamicJson conversion, dynamic mutation, round-trip, and indexer access
+            runner.Run(
+                "DynamicJson Conversion, Dynamic Mutation, and Round-Trip",
+                "Converts tc3 to DynamicJson via ToDynamic(), assigns nested dynamic properties, serializes back to JSON, and verifies indexer access.",
+                log =>
+                {
+                    runner.AssertNotNull(tc3, "Prerequisite tc3");
+
+                    dynamic d = tc3.ToDynamic();
+                    runner.AssertNotNull((object)d, "DynamicJson d");
+                    runner.Assert((bool)d.IsObject, "d.IsObject should be true.");
+
+                    d.Dynamic = new Dictionary<string, object>();
+                    d.Dynamic.SomeKey = "SomeValue";
+
+                    string dStr = d.ToString();
+                    var d2 = dStr.ToDynamic();
+                    var lType = d["l"]?.GetType();
+
+                    log($"DynamicJson string: {dStr}");
+                    log($"d[\"l\"] type: {lType?.Name ?? "null"}, d2[\"a_dynamic_value\"]: {d2["a_dynamic_value"] ?? "null"}");
+
+                    runner.AssertNotNull(d2, "Round-tripped DynamicJson d2");
+                    runner.AssertEqual("SomeValue", ((dynamic)d2).Dynamic.SomeKey?.ToString(), "d2.Dynamic.SomeKey");
+                    runner.AssertEqual(typeof(DynamicJson), lType, "d[\"l\"].GetType()");
+                });
+
+            // 14. Custom List<string> subclass (TestList) round-trip
+            runner.Run(
+                "Custom List Subclass (TestList) Round-Trip",
+                "Serializes TestList to JSON and deserializes into both List<object> and TestList.",
+                log =>
+                {
+                    testList = new TestList()
+                    {
+                        "testString1",
+                        "testString2"
+                    };
+
+                    var tlJson = Json.ToJson(testList);
+                    var tList = Json.FromJson<List<object>>(tlJson);
+                    testList = Json.FromJson<TestList>(tlJson);
+
+                    log($"JSON: {tlJson}");
+                    runner.AssertNotNull(tList, "List<object>");
+                    runner.AssertNotNull(testList, "TestList");
+                    runner.AssertEqual(2, tList.Count, "List<object>.Count");
+                    runner.AssertEqual(2, testList.Count, "TestList.Count");
+                    runner.AssertEqual("testString1", testList[0], "TestList[0]");
+                    runner.AssertEqual("testString2", testList[1], "TestList[1]");
+                });
+
+            // 15. Custom Dictionary<string, string> subclass (TestDictionary) round-trip
+            runner.Run(
+                "Custom Dictionary Subclass (TestDictionary) Round-Trip",
+                "Serializes TestDictionary to JSON and deserializes into both Dictionary<string, object> and TestDictionary.",
+                log =>
+                {
+                    testDictionary = new TestDictionary()
+                    {
+                        { "testKey1", "testString1" },
+                        { "testKey2", "testString2" }
+                    };
+
+                    var tdJson = Json.ToJson(testDictionary);
+                    testDictionaryAsObj = Json.FromJson<Dictionary<string, object>>(tdJson);
+                    testDictionary = Json.FromJson<TestDictionary>(tdJson);
+
+                    log($"JSON: {tdJson}");
+                    runner.AssertNotNull(testDictionaryAsObj, "Dictionary<string, object>");
+                    runner.AssertNotNull(testDictionary, "TestDictionary");
+                    runner.AssertEqual(2, testDictionaryAsObj.Count, "Dictionary<string, object>.Count");
+                    runner.AssertEqual(2, testDictionary.Count, "TestDictionary.Count");
+                    runner.AssertEqual("testString1", testDictionary["testKey1"], "TestDictionary['testKey1']");
+                    runner.AssertEqual("testString2", testDictionary["testKey2"], "TestDictionary['testKey2']");
+                });
+
+            // 16. serializeEmptyFields behavior (TestClassNull)
+            runner.Run(
+                "Null Field Serialization (serializeEmptyFields false vs true)",
+                "Serializes TestClassNull with serializeEmptyFields=false (omits nullString) and serializeEmptyFields=true (includes nullString:null).",
+                log =>
+                {
+                    var nullNoValuesTest = new TestClassNull().ToJson(serializeEmptyFields: false);
+                    var nullValuesTest = new TestClassNull().ToJson(serializeEmptyFields: true);
+
+                    log($"serializeEmptyFields=false -> {nullNoValuesTest}");
+                    log($"serializeEmptyFields=true  -> {nullValuesTest}");
+
+                    runner.Assert(!nullNoValuesTest.Contains("\"nullString\""), "serializeEmptyFields=false should omit nullString.");
+                    runner.Assert(nullValuesTest.Contains("\"nullString\":null"), "serializeEmptyFields=true should include \"nullString\":null.");
+                });
+
+            // 17. Class without default constructor (TestNoDefaultConstructor)
+            runner.Run(
+                "Class Without Default Constructor (FromJson and FromDictionary)",
+                "Constructs TestNoDefaultConstructor once, then round-trips via FromJson and FromDictionary verifying the non-default constructor is not invoked again.",
+                log =>
+                {
+                    TestNoDefaultConstructor.ConstructorCallCount = 0;
+                    var noCtor = new TestNoDefaultConstructor("hello", true, int.MaxValue);
+                    var noCtorJson = noCtor.ToJson(serializeEmptyFields: true);
+                    var noCtorFromJson = Json.FromJson<TestNoDefaultConstructor>(noCtorJson, includePrivates: true);
+
+                    runner.AssertNotNull(noCtorFromJson, "noCtorFromJson");
+                    runner.AssertEqual("hello", noCtorFromJson.S, "noCtorFromJson.S");
+                    runner.AssertEqual(true, noCtorFromJson.B, "noCtorFromJson.B");
+                    runner.AssertEqual(int.MaxValue, noCtorFromJson.I, "noCtorFromJson.I");
+
+                    var noCtorDic = noCtor.ToJson().ToDictionary(includePrivates: true);
+                    noCtorDic.Add("str", "hello hello hello hello");
+                    var noCtorFromDic = Json.FromDictionary<TestNoDefaultConstructor>(noCtorDic, includePrivates: true);
+
+                    runner.AssertNotNull(noCtorFromDic, "noCtorFromDic");
+                    runner.AssertEqual("hello", noCtorFromDic.S, "noCtorFromDic.S");
+                    runner.AssertEqual(true, noCtorFromDic.B, "noCtorFromDic.B");
+                    runner.AssertEqual(int.MaxValue, noCtorFromDic.I, "noCtorFromDic.I");
+
+                    log($"Constructor calls={TestNoDefaultConstructor.ConstructorCallCount}, FromJson.S='{noCtorFromJson.S}', FromDic.S='{noCtorFromDic.S}'");
+                    runner.AssertEqual(1, TestNoDefaultConstructor.ConstructorCallCount, "Non-default constructor invocation count");
+                });
+
+            // 18. Private struct field serialization (TestContainingRectangle)
+            runner.Run(
+                "Private Struct Field Serialization (TestContainingRectangle)",
+                "Calls Json.ToDictionary on TestContainingRectangle with includePrivates=false and includePrivates=true.",
+                log =>
+                {
+                    var rect = new TestContainingRectangle();
+                    var rectDicPublicOnly = Json.ToDictionary(rect, includePrivates: false);
+                    var rectDicWithPrivates = Json.ToDictionary(rect, includePrivates: true);
+
+                    log($"includePrivates=false count={rectDicPublicOnly?.Count ?? -1}, includePrivates=true count={rectDicWithPrivates?.Count ?? -1}");
+
+                    runner.AssertNotNull(rectDicPublicOnly, "rectDicPublicOnly");
+                    runner.AssertNotNull(rectDicWithPrivates, "rectDicWithPrivates");
+                    runner.AssertEqual(0, rectDicPublicOnly.Count, "Public-only dictionary count");
+                    runner.Assert(rectDicWithPrivates.ContainsKey("clip"), "Dictionary with privates should contain 'clip'.");
+                });
+
+            // 19. SortedDictionary<DateTime, int> serialization & beautification
+            runner.Run(
+                "SortedDictionary<DateTime, int> Serialization and Beautification",
+                "Serializes a SortedDictionary<DateTime, int> (using DateTimeSerializer for keys) and formats it with BeautifyJson().",
+                log =>
+                {
+                    var sorted = new SortedDictionary<DateTime, int>()
+                    {
+                        { new DateTime(), 12345 },
+                        { DateTime.Now, 23456 },
+                        { DateTime.UtcNow, -34567 },
+                        { DateTime.MaxValue, int.MaxValue },
+                    };
+
+                    var sortedJson = sorted.ToJson().BeautifyJson();
+                    log($"Beautified SortedDictionary JSON length: {sortedJson.Length}");
+
+                    runner.Assert(sortedJson.IsValidJson(out var error), $"Beautified SortedDictionary JSON should be valid, got: {error}");
+                    runner.Assert(sortedJson.Contains("12345"), "JSON should contain 12345.");
+                    runner.Assert(sortedJson.Contains("23456"), "JSON should contain 23456.");
+                    runner.Assert(sortedJson.Contains("-34567"), "JSON should contain -34567.");
+                    runner.Assert(sortedJson.Contains(int.MaxValue.ToString()), "JSON should contain int.MaxValue.");
+                });
+
+            // 20. Deeply nested GetValueRecursive, TryGetValueRecursive, and string.ToList()
+            runner.Run(
+                "Deeply Nested Recursive Lookups and string.ToList()",
+                "Queries TestList, Dictionary<string, object>, and deeply nested mixed Dictionary/List structures via GetValueRecursive/TryGetValueRecursive, and parses a JSON array with ToList().",
+                log =>
+                {
+                    var nestedValueTest = new Dictionary<string, object>()
+                    {
+                        {
+                            "element1", new List<object>()
                             {
                                 new Dictionary<string, object>()
                                 {
-                                    { "element5", "element5Value" }
+                                    { "element2", "element2Value" }
                                 }
                             }
                         },
-                        
-                    }
-                }
-            };
+                        {
+                            "element3", new List<object>()
+                            {
+                                new List<object>()
+                                {
+                                    new List<object>()
+                                    {
+                                        new Dictionary<string, object>()
+                                        {
+                                            { "element4", "element4Value" }
+                                        }
+                                    },
+                                    new List<object>()
+                                    {
+                                        new Dictionary<string, object>()
+                                        {
+                                            { "element5", "element5Value" }
+                                        }
+                                    }
+                                },
+                            }
+                        }
+                    };
 
-            Console.WriteLine(tl.GetValueRecursive(null as string, 0));
-            Console.WriteLine(tDictionary.GetValueRecursive(null as string, "testKey1"));
-            Console.WriteLine(nestedValueTest.GetValueRecursive(null as string, "element1", 0, "element2"));
-            
-            if (nestedValueTest.TryGetValueRecursive<string>(out var value, "element3", 0, 1, 0, "element5"))
+                    var tlVal = (testList ?? new TestList { "testString1", "testString2" }).GetValueRecursive(null as string, 0);
+                    var tdVal = (testDictionaryAsObj ?? new Dictionary<string, object> { { "testKey1", "testString1" } }).GetValueRecursive(null as string, "testKey1");
+                    var nestedVal1 = nestedValueTest.GetValueRecursive(null as string, "element1", 0, "element2");
+                    var tryFound = nestedValueTest.TryGetValueRecursive<string>(out var tryVal, "element3", 0, 1, 0, "element5");
+                    var nestedVal2 = nestedValueTest.GetValueRecursive(null as string, "element3", 0, 1, 0, "element5");
+                    var toListTest = "[{\"testString\":\"testValue\", \"testInt\":1}, {\"testString\":\"testValue2\", \"testInt\":2}]".ToList();
+
+                    log($"tl[0]='{tlVal}', td['testKey1']='{tdVal}', nested1='{nestedVal1}', nested2='{nestedVal2}', toList.Count={toListTest?.Count ?? -1}");
+
+                    runner.AssertEqual("testString1", tlVal, "TestList.GetValueRecursive(0)");
+                    runner.AssertEqual("testString1", tdVal, "Dictionary.GetValueRecursive('testKey1')");
+                    runner.AssertEqual("element2Value", nestedVal1, "nestedValueTest['element1'][0]['element2']");
+                    runner.Assert(tryFound, "TryGetValueRecursive for element5 should return true.");
+                    runner.AssertEqual("element5Value", tryVal, "TryGetValueRecursive element5 value");
+                    runner.AssertEqual("element5Value", nestedVal2, "GetValueRecursive element5 value");
+                    runner.AssertNotNull(toListTest, "string.ToList() result");
+                    runner.AssertEqual(2, toListTest.Count, "string.ToList().Count");
+                });
+
+            runner.WriteSummary();
+            Environment.ExitCode = runner.FailedCount == 0 ? 0 : 1;
+
+            if (!Console.IsInputRedirected)
             {
-                Console.WriteLine(value);
+                TestRunner.WriteLine("Press a key to exit...", ConsoleColor.DarkGray);
+                Console.ReadKey();
             }
-
-            var toListTest = "[{\"testString\":\"testValue\", \"testInt\":1}, {\"testString\":\"testValue2\", \"testInt\":2}]".ToList();
-            
-            Console.WriteLine(toListTest.Count);
-            Console.WriteLine(nestedValueTest.GetValueRecursive(null as string, "element3", 0, 1, 0, "element5"));
-            Console.WriteLine("Press a key to exit...");
-            Console.ReadKey();
         }
     }
 }
