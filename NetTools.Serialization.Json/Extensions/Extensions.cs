@@ -246,10 +246,15 @@ namespace NetTools.Serialization
                         }
                         else if (objObj is IEnumerable en)
                         {
-                            var stop = (int)Convert.ChangeType(i, typeof(int));
+                            var stop = (keys[i] is int) ? (int?)keys[i] : null;// keys[i].GetType().Pri(int?)Convert.ChangeType(keys[i], typeof(int?));
                             var enumerator = en.GetEnumerator();
 
-                            for (int move = 0; move < stop; move++)
+                            if (!stop.HasValue)
+                            {
+                                throw new ArgumentException($"Key {keys[i]} is not a numeric value.");
+                            }
+
+                            for (int move = 0; move <= stop; move++)
                             {
                                 if (!enumerator.MoveNext())
                                 {

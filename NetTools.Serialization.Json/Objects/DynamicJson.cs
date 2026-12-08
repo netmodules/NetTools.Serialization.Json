@@ -29,7 +29,7 @@ namespace NetTools.Serialization.Objects
 
         public DynamicJson(string json)
         {
-            var parse = Json.Reader.FromJson<object>(json);
+            var parse = Json.FromJson<object>(json);
 
             if (parse is IDictionary<string, object>)
             {

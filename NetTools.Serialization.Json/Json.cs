@@ -123,7 +123,7 @@ namespace NetTools.Serialization
         /// </summary>
         public static T FromJson<T>(this T @this, string jsonString, bool includePrivates = false)
         {
-            return (T)Reader.FromJson(@this?.GetType() ?? typeof(T), jsonString, SerializationFactory, includePrivates, ParseBroken);
+            return (T)Reader.FromJson(typeof(T), jsonString, SerializationFactory, includePrivates, ParseBroken);
         }
 
 
