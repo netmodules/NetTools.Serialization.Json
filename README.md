@@ -1,11 +1,7 @@
 ![NetTools.Serialization.Json](https://raw.githubusercontent.com/netmodules/NetTools.Serialization.Json/master/assets/banner.png)
+[![NuGet](https://img.shields.io/nuget/v/NetTools.Serialization.Json.svg?style=flat-square&logo=nuget&color=004880)](https://www.nuget.org/packages/NetTools.Serialization.Json/) [![Downloads](https://img.shields.io/nuget/dt/NetTools.Serialization.Json.svg?style=flat-square&logo=nuget&color=0078D4)](https://www.nuget.org/packages/NetTools.Serialization.Json) [![Stars](https://img.shields.io/github/stars/netmodules/NetTools.Serialization.Json?style=flat-square&logo=github)](https://github.com/netmodules/NetTools.Serialization.Json) [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](https://tldrlegal.com/license/mit-license) [![Frameworks](https://img.shields.io/badge/.NET%20Standard-2.1-512BD4.svg?style=flat-square&logo=dotnet)](https://dotnet.microsoft.com/) [![NetModules](https://img.shields.io/badge/Organization-NetModules%20Ltd-0EA5E9.svg)](https://github.com/netmodules)
 
 # NetTools.Serialization.Json
-
-[![NuGet](https://img.shields.io/nuget/v/NetTools.Serialization.Json.svg)](https://www.nuget.org/packages/NetTools.Serialization.Json/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://tldrlegal.com/license/mit-license)
-[![.NET Standard 2.1](https://img.shields.io/badge/.NET%20Standard-2.1-512BD4.svg)](https://dotnet.microsoft.com/)
-[![NetModules Ltd](https://img.shields.io/badge/Organization-NetModules%20Ltd-0EA5E9.svg)](https://github.com/netmodules)
 
 **NetTools.Serialization.Json** is a lightweight yet powerful .NET Standard 2.1 class library designed for JSON serialization, deserialization, formatting, validation, and dynamic traversal. It offers an intuitive API for working with JSON in .NET applications without heavy external dependencies.
 
